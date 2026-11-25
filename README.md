@@ -2,10 +2,10 @@
 
 **主页**：https://github.com/yuwang/dsh-plugins-reload
 
-[![npm version](https://img.shields.io/npm/v/dsh-plugins-reload?color=black)](https://www.npmjs.com/package/dsh-plugins-reload)
-[![downloads](https://img.shields.io/npm/dt/dsh-plugins-reload?color=black)](https://www.npmjs.com/package/dsh-plugins-reload)
-[![GitHub issues](https://img.shields.io/github/issues/yuwang/dsh-plugins-reload?color=black)](https://github.com/yuwang/dsh-plugins-reload/issues)
-[![license](https://img.shields.io/github/license/yuwang/dsh-plugins-reload?color=black)](https://github.com/yuwang/dsh-plugins-reload/blob/master/LICENSE)
+[![npm version](https://img.shields.io/npm/v/dsh-plugins-reload)](https://www.npmjs.com/package/dsh-plugins-reload)
+[![downloads](https://img.shields.io/npm/dt/dsh-plugins-reload)](https://www.npmjs.com/package/dsh-plugins-reload)
+[![GitHub issues](https://img.shields.io/github/issues/yuwang/dsh-plugins-reload)](https://github.com/yuwang/dsh-plugins-reload/issues)
+[![license](https://img.shields.io/github/license/yuwang/dsh-plugins-reload)](https://github.com/yuwang/dsh-plugins-reload/blob/master/LICENSE)
 
 **One-click reload for DeepSeek Harness plugins.** Changed plugin code and configuration take effect without restarting the app or interrupting tasks that are still running.
 
