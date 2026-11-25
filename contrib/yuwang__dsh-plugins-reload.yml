@@ -1,0 +1,6 @@
+url: https://github.com/yuwang/dsh-plugins-reload
+name: yuwang/dsh-plugins-reload
+category: dev
+description:
+  en: "One-click reload for DeepSeek Harness plugins. Changed code and config take effect without restarting the app or interrupting running tasks; a button in the Plugins page plus a reload_plugins tool."
+  zh: "DeepSeek Harness 插件的一键重载。改完代码和配置点一下就生效，不重启应用，也不打断正在运行的任务；插件页里一个按钮，外加一个 reload_plugins 工具。"

@@ -1,0 +1,52 @@
+{
+  "name": "dsh-plugins-reload",
+  "version": "0.1.0",
+  "description": "One-click reload for DeepSeek Harness plugins: changed code and config take effect without restarting the app or interrupting running tasks.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yuwang/dsh-plugins-reload.git"
+  },
+  "homepage": "https://github.com/yuwang/dsh-plugins-reload#readme",
+  "bugs": {
+    "url": "https://github.com/yuwang/dsh-plugins-reload/issues"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "plugin",
+    "reload",
+    "hot-reload",
+    "hmr"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  }
+}

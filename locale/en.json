@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Plugin reload",
+    "description": "Plugins → Plugin reload → Reload now: apply edited plugin code and settings without restarting DSH or interrupting running work. Only plugins whose files actually changed are restarted."
+  }
+}
