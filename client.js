@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
           'Reads plugin code and configuration from disk, and swaps it into the running Harness.\n' +
           'Restarts only the plugins whose files actually changed; work already in progress keeps running.\n' +
           'A plugin that fails to load stops running, until you fix its files and reload again.\n' +
-          'The window parts of a plugin reload by themselves once their files change.',
+          'The page reloads with it, so the window always runs the same files.',
       },
       zh: {
         'tab.label': '插件重载',
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
           '重新读一遍磁盘上的插件代码和配置，换掉正在运行的那一份。\n' +
           '只重启文件真的改过的插件，其它正在跑的任务照常继续。\n' +
           '加载失败的插件会停下来，改好文件再重载一次就能恢复。\n' +
-          '界面部分有改动时，页面会自动刷新一次，不用你手动按刷新。',
+          '点完会顺便刷新页面一次，界面和插件代码总是同一份。',
       },
     };
 
@@ -215,17 +215,16 @@ window.__ModuleLoader__.load({
         }
         if (payload.ok === true) {
           store.set({ status: 'ok', result: payload, error: null, at: Date.now() });
-          const clientChanged = Array.isArray(payload.clientFilesChanged) ? payload.clientFilesChanged : [];
-          if (clientChanged.length > 0) {
-            // A Client module is loaded by this page, so only loading again runs it.
-            // Keep the report, or the refreshed page would have nothing to show.
-            try {
-              sessionStorage.setItem(PERSIST_KEY, JSON.stringify({ result: payload, at: Date.now() }));
-            } catch {
-              // Storage refused: the reload still helps, only the report is lost.
-            }
-            location.reload();
+          // This page carries the Client modules, and only a fresh load runs a new
+          // one. Reloading it here is the point of the button: one click applies the
+          // Host modules and brings the window onto the same files, instead of
+          // leaving the person to press the window's reload themselves.
+          try {
+            sessionStorage.setItem(PERSIST_KEY, JSON.stringify({ result: payload, at: Date.now() }));
+          } catch {
+            // Storage refused: the reload still helps, only the report is lost.
           }
+          location.reload();
           return;
         }
         store.set({
