@@ -25,6 +25,7 @@ window.__ModuleLoader__.load({
         'row.unknown': 'Not reported by this build.',
         'row.warnings': 'Warnings',
         'warn.restart': 'A component is not ready. Restart DSH.',
+        'state.refreshed': 'The page reloaded itself, so the UI is already the new code.',
         'note.inspectorFetch': 'The experimental inspector’s network panel stays empty: fetch is an accessor here, so it cannot be wrapped safely.',
         'block.line': 'Restart required: {entries} not ready (missing {services}).',
         'row.pendingTitle': 'Part of this needs a restart',
@@ -55,6 +56,7 @@ window.__ModuleLoader__.load({
         'row.unknown': '当前版本未报告。',
         'row.warnings': '警告',
         'warn.restart': '有组件未就绪，需要重启 DSH。',
+        'state.refreshed': '页面已自动刷新，界面现在就是新代码。',
         'note.inspectorFetch': '实验性检查器的网络面板会是空的（这里的 fetch 是访问器，无法安全包装）。',
         'block.line': '因 {entries} 组件未就绪（缺 {services}），需要重启 DSH。',
         'row.pendingTitle': '还有一部分要重启才生效',
@@ -68,7 +70,7 @@ window.__ModuleLoader__.load({
           '重新读一遍磁盘上的插件代码和配置，换掉正在运行的那一份。\n' +
           '只重启文件真的改过的插件，其它正在跑的任务照常继续。\n' +
           '加载失败的插件会停下来，改好文件再重载一次就能恢复。\n' +
-          '插件的界面部分会随文件更新自行重新加载。',
+          '界面部分有改动时，页面会自动刷新一次，不用你手动按刷新。',
       },
     };
 
@@ -127,8 +129,39 @@ window.__ModuleLoader__.load({
     /**
      * The one action's state, shared by every surface so they never disagree.
      */
+    /** The last result, carried across the page reload a Client-only change needs. */
+    const PERSIST_KEY = 'dsh-plugins-reload:last';
+
+    /**
+     * Read and clear the report a Client-only reload left for this page.
+     * @returns the stored payload, or null.
+     */
+    function takePersisted() {
+      try {
+        const raw = sessionStorage.getItem(PERSIST_KEY);
+        if (raw === null) return null;
+        sessionStorage.removeItem(PERSIST_KEY);
+        const parsed = JSON.parse(raw);
+        return parsed !== null && typeof parsed === 'object' && parsed.result ? parsed : null;
+      } catch {
+        return null;
+      }
+    }
+
+    const carried = takePersisted();
+
+    // Registers this page's Client files as soon as it loads, not when someone
+    // first opens the tab: the comparison is only useful if it started earlier.
+    attach();
+
     const store = {
-      state: { status: 'idle', result: null, error: null, at: 0 },
+      state: {
+        status: carried === null ? 'idle' : 'ok',
+        result: carried === null ? null : carried.result,
+        error: null,
+        at: carried === null ? 0 : carried.at,
+        refreshed: carried !== null,
+      },
       listeners: new Set(),
       set(patch) {
         store.state = { ...store.state, ...patch };
@@ -145,6 +178,20 @@ window.__ModuleLoader__.load({
       const [, bump] = React.useState(0);
       React.useEffect(() => store.subscribe(() => bump((value) => value + 1)), []);
       return store.state;
+    }
+
+    /**
+     * Tell the Host what this page has loaded. The Host compares against it, so a
+     * reload can name the Client files the open page has not picked up yet.
+     */
+    function attach() {
+      void fetch(API, {
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ probe: 'attach' }),
+      }).catch(() => undefined);
     }
 
     /**
@@ -168,6 +215,17 @@ window.__ModuleLoader__.load({
         }
         if (payload.ok === true) {
           store.set({ status: 'ok', result: payload, error: null, at: Date.now() });
+          const clientChanged = Array.isArray(payload.clientFilesChanged) ? payload.clientFilesChanged : [];
+          if (clientChanged.length > 0) {
+            // A Client module is loaded by this page, so only loading again runs it.
+            // Keep the report, or the refreshed page would have nothing to show.
+            try {
+              sessionStorage.setItem(PERSIST_KEY, JSON.stringify({ result: payload, at: Date.now() }));
+            } catch {
+              // Storage refused: the reload still helps, only the report is lost.
+            }
+            location.reload();
+          }
           return;
         }
         store.set({
@@ -314,6 +372,9 @@ window.__ModuleLoader__.load({
                   : null)),
           ));
 
+        if (state.refreshed === true) {
+          rows.push(h('p', { key: 'refreshed', className: 'dsh-pr__muted' }, t('state.refreshed')));
+        }
         if (pending.length > 0 || restartReason !== null) {
           rows.push(h('div', { key: 'notice', className: 'dsh-pr__notice' },
             h('p', { className: 'dsh-pr__noticeTitle' }, t('row.pendingTitle')),
@@ -350,6 +411,7 @@ window.__ModuleLoader__.load({
     function TabPage() {
       // Hooks first and unconditionally, so a failure below cannot change their order.
       const state = useStore();
+      React.useEffect(() => { attach(); }, []);
       try {
         return renderBody(state);
       } catch (error) {
