@@ -122,6 +122,13 @@ function changedEntries(before, after) {
 }
 
 /**
+ * Whether a reload may detach preset rows to reach code DSH cannot replace.
+ * Enabled: the detach path is narrowed to `@deepseek-ai/dsh-agent-preset` rows
+ * and profile structure rows are never touched.
+ */
+const DEEP_RELOAD_ENABLED = true
+
+/**
  * Package names the Loader mounts, which is what the Client graph is keyed on.
  * @param ctx - the plugin context.
  * @returns the names, or an empty list when the Loader is unavailable.
