@@ -21,9 +21,7 @@
  *   being registered a second time (a duplicate throws).
  */
 
-import { readFileSync, realpathSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { statSync } from 'node:fs'
 
 /** Exact Fetch route the page's button posts to. */
 const RELOAD_PATH = '/api/dsh-plugins-reload/reload'
@@ -124,128 +122,67 @@ function changedEntries(before, after) {
 }
 
 /**
- * The profile directory this Host runs, derived from `--profile` and DSH_HOME.
- * A wrong guess only costs the Client-file comparison, never the reload itself.
- * @returns the profile directory path.
- */
-function profileDirectory() {
-  const argv = Array.isArray(process?.argv) ? process.argv : []
-  let name = 'desktop'
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = String(argv[index])
-    if (argument === '--profile' && typeof argv[index + 1] === 'string') name = argv[index + 1]
-    else if (argument.startsWith('--profile=')) name = argument.slice('--profile='.length)
-  }
-  const home = typeof process?.env?.DSH_HOME === 'string' && process.env.DSH_HOME !== ''
-    ? process.env.DSH_HOME
-    : join(homedir(), '.dsh')
-  return join(home, 'profiles', name)
-}
-
-/**
- * The file a manifest names as its Client half.
- * @param manifest - the parsed package.json.
- * @returns the path relative to the package directory, or undefined.
- */
-function clientEntryOf(manifest) {
-  const exported = manifest?.exports?.['./client']
-  if (typeof exported === 'string') return exported
-  if (typeof exported?.default === 'string') return exported.default
-  const declared = manifest?.dsh?.client
-  if (typeof declared === 'string') return declared
-  if (typeof declared?.entry === 'string') return declared.entry
-  return undefined
-}
-
-/**
- * Size and modification time of every installed bundle's Client half.
- *
- * A Client module is loaded by the page, not by the Loader, so replacing Host
- * modules cannot update it: the page has to load again. This snapshot is what
- * tells a reload to say so, instead of reporting success while the browser
- * keeps running the previous file.
+ * Package names the Loader mounts, which is what the Client graph is keyed on.
  * @param ctx - the plugin context.
- * @returns package name to file fingerprint, or null when the layout is unknown.
+ * @returns the names, or an empty list when the Loader is unavailable.
  */
-function clientFileSnapshot(ctx) {
+function mountedPackages(ctx) {
+  const names = new Set()
   try {
     const loader = service(ctx, 'loader')
-    if (typeof loader?.entries !== 'function') return null
-    const packages = new Set()
+    if (typeof loader?.entries !== 'function') return []
     for (const entry of loader.entries()) {
       const name = entry?.options?.name
       if (typeof name !== 'string' || name === '' || name.includes(':')) continue
       if (name.startsWith('.') || name.startsWith('/')) continue
-      packages.add(name)
+      names.add(name)
     }
-    if (packages.size === 0) return null
-    const modules = join(profileDirectory(), 'node_modules')
-    const snapshot = new Map()
-    for (const name of packages) {
-      try {
-        const directory = realpathSync(join(modules, name))
-        const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'))
-        const entry = clientEntryOf(manifest)
-        if (entry === undefined) continue
-        const stat = statSync(join(directory, entry))
-        snapshot.set(name, `${stat.size}:${Math.trunc(stat.mtimeMs)}`)
-      } catch {
-        // A package without a Client half, or one pnpm moved: nothing to compare.
-      }
-    }
-    return snapshot.size > 0 ? snapshot : null
   } catch {
-    return null
+    return []
   }
+  return [...names]
 }
 
 /**
- * Bundles whose Client half differs between two snapshots.
- * @param before - the earlier snapshot.
- * @param after - the later snapshot.
- * @returns the package names, sorted; empty when either side is unavailable.
- */
-function changedClientBundles(before, after) {
-  if (before === null || after === null) return []
-  const changed = []
-  for (const [name, fingerprint] of after) {
-    if (before.get(name) !== fingerprint) changed.push(name)
-  }
-  return changed.sort()
-}
-
-/**
- * Whether a reload may detach preset rows to reach code DSH cannot replace.
+ * Publish the current Client generation of every mounted package.
  *
- * Disabled: the first attempt at this tore the running Host down — the rough cut
- * stopped every row that owned a subtree, which includes profile structure, not
- * only presets. It must be proven in a throwaway profile before it ships.
+ * A Client bundle is served by revision and built once per revision, so loading
+ * the page again keeps handing back the bytes the Host already had. `rebuilt()`
+ * is what moves that revision, and with unchanged bytes it preserves the graph —
+ * so this needs no baseline from the page, only one stat per package.
+ * @param ctx - the plugin context.
+ * @returns the packages whose Client file moved, and whether publishing is unavailable.
  */
-const DEEP_RELOAD_ENABLED = true
-
-/**
- * Where the Client-half baseline lives. A reload replaces this plugin's own
- * module, so a module-scoped variable would be lost mid-session and the next
- * click would silently swallow a change. The ledger is keyed on the process
- * instead, so the baseline outlives the generation that recorded it.
- */
-const BASELINE = Symbol.for('dsh-plugins-reload.client-baseline')
-
-/**
- * Read the fingerprints the open page last loaded.
- * @returns the recorded snapshot, or null when nothing was recorded yet.
- */
-function readBaseline() {
-  const value = globalThis[BASELINE]
-  return value instanceof Map ? value : null
-}
-
-/**
- * Record the fingerprints the open page is now known to run.
- * @param value - the snapshot, or null to leave the record alone.
- */
-function writeBaseline(value) {
-  if (value instanceof Map) globalThis[BASELINE] = value
+function publishClientBundles(ctx) {
+  const clientModules = service(ctx, 'clientModules')
+  if (clientModules === undefined || typeof clientModules.rebuilt !== 'function') {
+    return { pushed: [], unavailable: true }
+  }
+  const pushed = []
+  for (const name of mountedPackages(ctx)) {
+    let moved = false
+    try {
+      const baseline = typeof clientModules.artifactBaseline === 'function'
+        ? clientModules.artifactBaseline(name)
+        : undefined
+      if (baseline !== undefined && typeof baseline?.path === 'string') {
+        const stat = statSync(baseline.path)
+        moved = stat.mtimeMs !== baseline.mtimeMs
+          || stat.ctimeMs !== baseline.ctimeMs
+          || stat.size !== baseline.size
+      }
+    } catch {
+      moved = false
+    }
+    let rev
+    try {
+      rev = clientModules.rebuilt(name)
+    } catch {
+      rev = undefined
+    }
+    if (moved && typeof rev === 'string') pushed.push(name)
+  }
+  return { pushed: pushed.sort(), unavailable: false }
 }
 
 /** Process-level ledger of preset rows this plugin detached and has not restored. */
@@ -499,8 +436,6 @@ async function reloadProfile(ctx) {
   }
 
   const before = pluginSnapshot(ctx)
-  const clientsNow = clientFileSnapshot(ctx)
-  if (readBaseline() === null) writeBaseline(clientsNow)
   const started = Date.now()
   const reconcile = () => hmr.reconcileProfile()
   let result
@@ -579,26 +514,9 @@ async function reloadProfile(ctx) {
     }
   }
 
-  const clientsAfter = clientFileSnapshot(ctx)
-  const clientFilesChanged = changedClientBundles(readBaseline(), clientsAfter)
-  writeBaseline(clientsAfter)
-
-  // Publish the new Client generation instead of reloading the window: DSH serves
-  // each bundle by revision and the page's module controller swaps it in place.
-  // Only the bundles nothing could publish keep the page reload as their way in.
-  const clientModules = service(ctx, 'clientModules')
-  const clientPushed = []
-  const clientNeedsPageReload = []
-  for (const name of clientFilesChanged) {
-    let published = false
-    try {
-      published = typeof clientModules?.rebuilt?.(name) === 'string'
-    } catch {
-      published = false
-    }
-    if (published) clientPushed.push(name)
-    else clientNeedsPageReload.push(name)
-  }
+  // Publishing after reconciliation, not before: a restarted entry publishes its
+  // own generation, and this covers the bundles whose files moved without one.
+  const { pushed, unavailable } = publishClientBundles(ctx)
 
   const after = pluginSnapshot(ctx)
   return {
@@ -610,9 +528,8 @@ async function reloadProfile(ctx) {
     deepNote,
     warnings,
     needsRestart,
-    clientFilesChanged,
-    clientPushed,
-    clientNeedsPageReload,
+    clientPushed: pushed,
+    clientWindowReload: unavailable,
     pending,
     restartReason: typeof result?.restartReason === 'string' ? result.restartReason : null,
   }
@@ -879,13 +796,12 @@ function summarize(result) {
   }
   if (typeof result.deepNote === 'string' && result.deepNote !== '') lines.push(result.deepNote)
   if (result.restartReason !== null) lines.push(`A restart is still required: ${result.restartReason}.`)
-  const pushed = Array.isArray(result.clientPushed) ? result.clientPushed : []
-  const stalled = Array.isArray(result.clientNeedsPageReload) ? result.clientNeedsPageReload : []
-  if (pushed.length > 0) {
-    lines.push(`Client-side code republished for ${pushed.join(', ')}: the open page swaps it without reloading.`)
+  const clientPushed = Array.isArray(result.clientPushed) ? result.clientPushed : []
+  if (clientPushed.length > 0) {
+    lines.push(`Client-side code republished for ${clientPushed.join(', ')}: the open page swaps it without reloading.`)
   }
-  if (stalled.length > 0) {
-    lines.push(`Client-side code could not be republished for ${stalled.join(', ')}: the page reloads itself.`)
+  if (result.clientWindowReload === true) {
+    lines.push('Client-side code could not be republished in this build, so a window reload is what applies it.')
   }
   if (result.warnings.length > 0) lines.push(`Warnings:\n${result.warnings.map(text => `- ${text}`).join('\n')}`)
   if (result.pending.length > 0) {
@@ -943,24 +859,25 @@ export function apply(ctx) {
     return () => { void task }
   }, 'dsh-plugins-reload: preset row recovery')
 
+  // A Host restart or a replace of this plugin leaves the open page on whatever
+  // revision the graph was composed with; publishing once on load closes that gap
+  // without waiting for someone to press the button. Deferred so boot is not
+  // delayed by a stat per mounted package.
+  const publishTask = setTimeout(() => {
+    try {
+      publishClientBundles(ctx)
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-plugins-reload: publishing Client bundles failed: ${describeError(error)}`)
+    }
+  }, 800)
+  ctx.effect(() => () => clearTimeout(publishTask), 'dsh-plugins-reload: initial publish')
+
   ctx.inject(['connection'], (scoped) => {
     const connection = service(scoped, 'connection')
     if (connection === undefined || typeof connection.fetch?.register !== 'function') return
     claim(scoped, connection, RELOAD_PATH, ['POST'], async (request) => {
       if (!isLocal(request)) {
         return json({ ok: false, code: 'not-local', message: 'A reload is available on the local machine only.' }, 403)
-      }
-      // The page reports what it has loaded, so the next reload can tell a Host
-      // change from a Client one instead of guessing.
-      let body = null
-      try {
-        body = await request.json()
-      } catch {
-        body = null
-      }
-      if (body?.probe === 'attach') {
-        writeBaseline(clientFileSnapshot(ctx))
-        return json({ ok: true, attached: true })
       }
       return json(await reloadProfile(ctx))
     })

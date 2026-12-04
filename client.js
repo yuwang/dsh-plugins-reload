@@ -154,10 +154,6 @@ window.__ModuleLoader__.load({
 
     const carried = takePersisted();
 
-    // Registers this page's Client files as soon as it loads, not when someone
-    // first opens the tab: the comparison is only useful if it started earlier.
-    attach();
-
     const store = {
       state: {
         status: carried === null ? 'idle' : 'ok',
@@ -185,20 +181,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Tell the Host what this page has loaded. The Host compares against it, so a
-     * reload can name the Client files the open page has not picked up yet.
-     */
-    function attach() {
-      void fetch(API, {
-        method: 'POST',
-        cache: 'no-store',
-        credentials: 'same-origin',
-        headers: { accept: 'application/json', 'content-type': 'application/json' },
-        body: JSON.stringify({ probe: 'attach' }),
-      }).catch(() => undefined);
-    }
-
-    /**
      * Ask the Host to apply what changed on disk. One reload at a time: a second
      * click while running is ignored.
      */
@@ -222,8 +204,7 @@ window.__ModuleLoader__.load({
           // A Host module is replaced in place, so the page stays usable. A Client
           // module is only run by a fresh page load, so only that case reloads —
           // and it comes back to this panel instead of wherever the app boots.
-          const stalled = Array.isArray(payload.clientNeedsPageReload) ? payload.clientNeedsPageReload : [];
-          if (stalled.length > 0) {
+          if (payload.clientWindowReload === true) {
             try {
               sessionStorage.setItem(PERSIST_KEY, JSON.stringify({ result: payload, at: Date.now() }));
               sessionStorage.setItem(RETURN_KEY, 'plugins');
@@ -419,7 +400,6 @@ window.__ModuleLoader__.load({
     function TabPage() {
       // Hooks first and unconditionally, so a failure below cannot change their order.
       const state = useStore();
-      React.useEffect(() => { attach(); }, []);
       try {
         return renderBody(state);
       } catch (error) {
