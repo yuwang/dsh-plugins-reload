@@ -224,11 +224,29 @@ function changedClientBundles(before, after) {
 const DEEP_RELOAD_ENABLED = true
 
 /**
- * Client-half fingerprints as the page last loaded them. A reload compares
- * against this, then moves it forward, so the next click reports only what the
- * open page has not picked up yet.
+ * Where the Client-half baseline lives. A reload replaces this plugin's own
+ * module, so a module-scoped variable would be lost mid-session and the next
+ * click would silently swallow a change. The ledger is keyed on the process
+ * instead, so the baseline outlives the generation that recorded it.
  */
-let clientBaseline = null
+const BASELINE = Symbol.for('dsh-plugins-reload.client-baseline')
+
+/**
+ * Read the fingerprints the open page last loaded.
+ * @returns the recorded snapshot, or null when nothing was recorded yet.
+ */
+function readBaseline() {
+  const value = globalThis[BASELINE]
+  return value instanceof Map ? value : null
+}
+
+/**
+ * Record the fingerprints the open page is now known to run.
+ * @param value - the snapshot, or null to leave the record alone.
+ */
+function writeBaseline(value) {
+  if (value instanceof Map) globalThis[BASELINE] = value
+}
 
 /** Process-level ledger of preset rows this plugin detached and has not restored. */
 const RECOVERY = Symbol.for('dsh-plugins-reload.detached-rows')
@@ -482,7 +500,7 @@ async function reloadProfile(ctx) {
 
   const before = pluginSnapshot(ctx)
   const clientsNow = clientFileSnapshot(ctx)
-  if (clientBaseline === null) clientBaseline = clientsNow
+  if (readBaseline() === null) writeBaseline(clientsNow)
   const started = Date.now()
   const reconcile = () => hmr.reconcileProfile()
   let result
@@ -562,8 +580,8 @@ async function reloadProfile(ctx) {
   }
 
   const clientsAfter = clientFileSnapshot(ctx)
-  const clientFilesChanged = changedClientBundles(clientBaseline, clientsAfter)
-  if (clientsAfter !== null) clientBaseline = clientsAfter
+  const clientFilesChanged = changedClientBundles(readBaseline(), clientsAfter)
+  writeBaseline(clientsAfter)
 
   const after = pluginSnapshot(ctx)
   return {
@@ -918,7 +936,7 @@ export function apply(ctx) {
         body = null
       }
       if (body?.probe === 'attach') {
-        clientBaseline = clientFileSnapshot(ctx)
+        writeBaseline(clientFileSnapshot(ctx))
         return json({ ok: true, attached: true })
       }
       return json(await reloadProfile(ctx))
