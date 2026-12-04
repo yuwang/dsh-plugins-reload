@@ -583,6 +583,23 @@ async function reloadProfile(ctx) {
   const clientFilesChanged = changedClientBundles(readBaseline(), clientsAfter)
   writeBaseline(clientsAfter)
 
+  // Publish the new Client generation instead of reloading the window: DSH serves
+  // each bundle by revision and the page's module controller swaps it in place.
+  // Only the bundles nothing could publish keep the page reload as their way in.
+  const clientModules = service(ctx, 'clientModules')
+  const clientPushed = []
+  const clientNeedsPageReload = []
+  for (const name of clientFilesChanged) {
+    let published = false
+    try {
+      published = typeof clientModules?.rebuilt?.(name) === 'string'
+    } catch {
+      published = false
+    }
+    if (published) clientPushed.push(name)
+    else clientNeedsPageReload.push(name)
+  }
+
   const after = pluginSnapshot(ctx)
   return {
     ok: true,
@@ -594,6 +611,8 @@ async function reloadProfile(ctx) {
     warnings,
     needsRestart,
     clientFilesChanged,
+    clientPushed,
+    clientNeedsPageReload,
     pending,
     restartReason: typeof result?.restartReason === 'string' ? result.restartReason : null,
   }
@@ -860,9 +879,13 @@ function summarize(result) {
   }
   if (typeof result.deepNote === 'string' && result.deepNote !== '') lines.push(result.deepNote)
   if (result.restartReason !== null) lines.push(`A restart is still required: ${result.restartReason}.`)
-  const clientChanged = Array.isArray(result.clientFilesChanged) ? result.clientFilesChanged : []
-  if (clientChanged.length > 0) {
-    lines.push(`Client-side files changed in ${clientChanged.join(', ')}: the page reloads itself to run them.`)
+  const pushed = Array.isArray(result.clientPushed) ? result.clientPushed : []
+  const stalled = Array.isArray(result.clientNeedsPageReload) ? result.clientNeedsPageReload : []
+  if (pushed.length > 0) {
+    lines.push(`Client-side code republished for ${pushed.join(', ')}: the open page swaps it without reloading.`)
+  }
+  if (stalled.length > 0) {
+    lines.push(`Client-side code could not be republished for ${stalled.join(', ')}: the page reloads itself.`)
   }
   if (result.warnings.length > 0) lines.push(`Warnings:\n${result.warnings.map(text => `- ${text}`).join('\n')}`)
   if (result.pending.length > 0) {

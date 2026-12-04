@@ -26,6 +26,7 @@ window.__ModuleLoader__.load({
         'row.warnings': 'Warnings',
         'warn.restart': 'A component is not ready. Restart DSH.',
         'state.refreshed': 'The page reloaded itself, so the UI is already the new code.',
+        'state.swapped': 'Client-side code was replaced in place: no page reload needed.',
         'note.inspectorFetch': 'The experimental inspector’s network panel stays empty: fetch is an accessor here, so it cannot be wrapped safely.',
         'block.line': 'Restart required: {entries} not ready (missing {services}).',
         'row.pendingTitle': 'Part of this needs a restart',
@@ -39,7 +40,7 @@ window.__ModuleLoader__.load({
           'Reads plugin code and configuration from disk, and swaps it into the running Harness.\n' +
           'Restarts only the plugins whose files actually changed; work already in progress keeps running.\n' +
           'A plugin that fails to load stops running, until you fix its files and reload again.\n' +
-          'Host changes apply in place; only a changed Client file reloads the page, which returns here.',
+          'Changes apply in place. Only a Client bundle the Host cannot republish makes the page reload.',
       },
       zh: {
         'tab.label': '插件重载',
@@ -57,6 +58,7 @@ window.__ModuleLoader__.load({
         'row.warnings': '警告',
         'warn.restart': '有组件未就绪，需要重启 DSH。',
         'state.refreshed': '页面已自动刷新，界面现在就是新代码。',
+        'state.swapped': '浏览器侧的代码已就地替换，页面没有刷新。',
         'note.inspectorFetch': '实验性检查器的网络面板会是空的（这里的 fetch 是访问器，无法安全包装）。',
         'block.line': '因 {entries} 组件未就绪（缺 {services}），需要重启 DSH。',
         'row.pendingTitle': '还有一部分要重启才生效',
@@ -70,7 +72,7 @@ window.__ModuleLoader__.load({
           '重新读一遍磁盘上的插件代码和配置，换掉正在运行的那一份。\n' +
           '只重启文件真的改过的插件，其它正在跑的任务照常继续。\n' +
           '加载失败的插件会停下来，改好文件再重载一次就能恢复。\n' +
-          '宿主侧的改动直接生效；只有浏览器侧文件变了才会刷新页面，并回到这个页面。',
+          '改动就地生效，页面不刷新；只有浏览器侧代码发布不出去时，才会自动刷新一次。',
       },
     };
 
@@ -220,8 +222,8 @@ window.__ModuleLoader__.load({
           // A Host module is replaced in place, so the page stays usable. A Client
           // module is only run by a fresh page load, so only that case reloads —
           // and it comes back to this panel instead of wherever the app boots.
-          const clientChanged = Array.isArray(payload.clientFilesChanged) ? payload.clientFilesChanged : [];
-          if (clientChanged.length > 0) {
+          const stalled = Array.isArray(payload.clientNeedsPageReload) ? payload.clientNeedsPageReload : [];
+          if (stalled.length > 0) {
             try {
               sessionStorage.setItem(PERSIST_KEY, JSON.stringify({ result: payload, at: Date.now() }));
               sessionStorage.setItem(RETURN_KEY, 'plugins');
@@ -378,6 +380,8 @@ window.__ModuleLoader__.load({
 
         if (state.refreshed === true) {
           rows.push(h('p', { key: 'refreshed', className: 'dsh-pr__muted' }, t('state.refreshed')));
+        } else if (result !== null && Array.isArray(result.clientPushed) && result.clientPushed.length > 0) {
+          rows.push(h('p', { key: 'swapped', className: 'dsh-pr__muted' }, t('state.swapped')));
         }
         if (pending.length > 0 || restartReason !== null) {
           rows.push(h('div', { key: 'notice', className: 'dsh-pr__notice' },
