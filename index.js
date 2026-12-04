@@ -535,8 +535,11 @@ async function reloadProfile(ctx) {
     deepNote,
     warnings,
     needsRestart,
+    // A published revision reaches the page through the client-hmr event stream,
+    // which reloads that one Client module. `unavailable` means this build exposes
+    // no bundle service at all, so nothing can be published from here.
     clientPushed: pushed,
-    clientWindowReload: unavailable,
+    clientPublishUnavailable: unavailable,
     pending,
     restartReason: typeof result?.restartReason === 'string' ? result.restartReason : null,
   }
@@ -807,8 +810,8 @@ function summarize(result) {
   if (clientPushed.length > 0) {
     lines.push(`Client-side code republished for ${clientPushed.join(', ')}: the open page swaps it without reloading.`)
   }
-  if (result.clientWindowReload === true) {
-    lines.push('Client-side code could not be republished in this build, so a window reload is what applies it.')
+  if (result.clientPublishUnavailable === true) {
+    lines.push('This build exposes no Client bundle service, so a window reload cannot apply Client changes.')
   }
   if (result.warnings.length > 0) lines.push(`Warnings:\n${result.warnings.map(text => `- ${text}`).join('\n')}`)
   if (result.pending.length > 0) {

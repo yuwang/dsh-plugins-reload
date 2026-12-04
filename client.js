@@ -172,9 +172,9 @@ window.__ModuleLoader__.load({
         }
         if (payload.ok === true) {
           store.set({ status: 'ok', result: payload, error: null, at: Date.now() });
-          // A Host module is replaced in place, so the page stays usable. A Client
-          // module is only run by a fresh page load, so only that case reloads —
-          // and it comes back to this panel instead of wherever the app boots.
+          // A Host module is replaced in place, and a published Client revision
+          // reaches this page through the client-hmr event stream, which reloads
+          // that one module. Nothing here reloads the window.
           return;
         }
         store.set({
