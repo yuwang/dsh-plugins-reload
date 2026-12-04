@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
           'Reads plugin code and configuration from disk, and swaps it into the running Harness.\n' +
           'Restarts only the plugins whose files actually changed; work already in progress keeps running.\n' +
           'A plugin that fails to load stops running, until you fix its files and reload again.\n' +
-          'The page reloads with it, so the window always runs the same files.',
+          'Host changes apply in place; only a changed Client file reloads the page, which returns here.',
       },
       zh: {
         'tab.label': '插件重载',
@@ -70,7 +70,7 @@ window.__ModuleLoader__.load({
           '重新读一遍磁盘上的插件代码和配置，换掉正在运行的那一份。\n' +
           '只重启文件真的改过的插件，其它正在跑的任务照常继续。\n' +
           '加载失败的插件会停下来，改好文件再重载一次就能恢复。\n' +
-          '点完会顺便刷新页面一次，界面和插件代码总是同一份。',
+          '宿主侧的改动直接生效；只有浏览器侧文件变了才会刷新页面，并回到这个页面。',
       },
     };
 
@@ -131,6 +131,8 @@ window.__ModuleLoader__.load({
      */
     /** The last result, carried across the page reload a Client-only change needs. */
     const PERSIST_KEY = 'dsh-plugins-reload:last';
+    /** The panel this page should return to after reloading itself. */
+    const RETURN_KEY = 'dsh-plugins-reload:return';
 
     /**
      * Read and clear the report a Client-only reload left for this page.
@@ -215,16 +217,19 @@ window.__ModuleLoader__.load({
         }
         if (payload.ok === true) {
           store.set({ status: 'ok', result: payload, error: null, at: Date.now() });
-          // This page carries the Client modules, and only a fresh load runs a new
-          // one. Reloading it here is the point of the button: one click applies the
-          // Host modules and brings the window onto the same files, instead of
-          // leaving the person to press the window's reload themselves.
-          try {
-            sessionStorage.setItem(PERSIST_KEY, JSON.stringify({ result: payload, at: Date.now() }));
-          } catch {
-            // Storage refused: the reload still helps, only the report is lost.
+          // A Host module is replaced in place, so the page stays usable. A Client
+          // module is only run by a fresh page load, so only that case reloads —
+          // and it comes back to this panel instead of wherever the app boots.
+          const clientChanged = Array.isArray(payload.clientFilesChanged) ? payload.clientFilesChanged : [];
+          if (clientChanged.length > 0) {
+            try {
+              sessionStorage.setItem(PERSIST_KEY, JSON.stringify({ result: payload, at: Date.now() }));
+              sessionStorage.setItem(RETURN_KEY, 'plugins');
+            } catch {
+              // Storage refused: the reload still helps, only the report is lost.
+            }
+            location.reload();
           }
-          location.reload();
           return;
         }
         store.set({
@@ -421,9 +426,42 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * Come back to the panel that reloaded itself, so the person does not land
+     * in a Session after a Client-only change.
+     * @param ctx - the Client plugin context.
+     */
+    function returnToPanel(ctx) {
+      let marker = null;
+      try {
+        marker = sessionStorage.getItem(RETURN_KEY);
+        if (marker !== null) sessionStorage.removeItem(RETURN_KEY);
+      } catch {
+        return;
+      }
+      if (marker === null) return;
+      let attempts = 0;
+      const focus = () => {
+        const layout = typeof ctx.get === 'function' ? ctx.get('layout') : undefined;
+        const select = layout && layout.selectPanel;
+        if (typeof select === 'function') {
+          try {
+            select.call(layout, marker);
+            return;
+          } catch {
+            // A panel that is not registered yet: try again below.
+          }
+        }
+        attempts += 1;
+        if (attempts < 25) setTimeout(focus, 120);
+      };
+      setTimeout(focus, 120);
+    }
+
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
+        returnToPanel(ctx);
         ctx.effect(() => ctx.locale.register(NS, 'en', DICTS.en), 'dsh-plugins-reload: en dictionary');
         ctx.effect(() => ctx.locale.register(NS, 'zh', DICTS.zh), 'dsh-plugins-reload: zh dictionary');
         translate = ctx.locale.bind(NS);
