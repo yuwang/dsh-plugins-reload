@@ -26,6 +26,7 @@ window.__ModuleLoader__.load({
         'row.warnings': 'Warnings',
         'warn.restart': 'A component is not ready. Restart DSH.',
         'state.swapped': 'Client-side code was replaced in place: no page reload needed.',
+        'state.refreshed': 'The page reloaded, so the UI is already the new code.',
         'state.needsRestart': 'This build cannot republish Client code; restart DSH.',
         'note.inspectorFetch': 'The experimental inspector’s network panel stays empty: fetch is an accessor here, so it cannot be wrapped safely.',
         'block.line': 'Restart required: {entries} not ready (missing {services}).',
@@ -58,6 +59,7 @@ window.__ModuleLoader__.load({
         'row.warnings': '警告',
         'warn.restart': '有组件未就绪，需要重启 DSH。',
         'state.swapped': '浏览器侧的代码已就地替换，页面没有刷新。',
+        'state.refreshed': '页面已刷新，界面现在就是新代码。',
         'state.needsRestart': '这个版本发布不了浏览器侧代码，需要重启 DSH。',
         'note.inspectorFetch': '实验性检查器的网络面板会是空的（这里的 fetch 是访问器，无法安全包装）。',
         'block.line': '因 {entries} 组件未就绪（缺 {services}），需要重启 DSH。',
@@ -131,8 +133,37 @@ window.__ModuleLoader__.load({
     /**
      * The one action's state, shared by every surface so they never disagree.
      */
+    /** The last report, carried across the reload this button performs. */
+    const PERSIST_KEY = 'dsh-plugins-reload:last';
+    /** The panel to return to after that reload. */
+    const RETURN_KEY = 'dsh-plugins-reload:return';
+
+    /**
+     * Read and clear the report the previous reload left for this page.
+     * @returns the stored payload, or null.
+     */
+    function takePersisted() {
+      try {
+        const raw = sessionStorage.getItem(PERSIST_KEY);
+        if (raw === null) return null;
+        sessionStorage.removeItem(PERSIST_KEY);
+        const parsed = JSON.parse(raw);
+        return parsed !== null && typeof parsed === 'object' && parsed.result ? parsed : null;
+      } catch {
+        return null;
+      }
+    }
+
+    const carried = takePersisted();
+
     const store = {
-      state: { status: 'idle', result: null, error: null, at: 0 },
+      state: {
+        status: carried === null ? 'idle' : 'ok',
+        result: carried === null ? null : carried.result,
+        error: null,
+        at: carried === null ? 0 : carried.at,
+        refreshed: carried !== null,
+      },
       listeners: new Set(),
       set(patch) {
         store.state = { ...store.state, ...patch };
@@ -172,9 +203,16 @@ window.__ModuleLoader__.load({
         }
         if (payload.ok === true) {
           store.set({ status: 'ok', result: payload, error: null, at: Date.now() });
-          // A Host module is replaced in place, and a published Client revision
-          // reaches this page through the client-hmr event stream, which reloads
-          // that one module. Nothing here reloads the window.
+          // Reload the window, which is what Cmd+R does: every bundle is fetched
+          // again at its current revision, so Host modules and Client modules end
+          // up on the same files. The report and the panel survive the trip.
+          try {
+            sessionStorage.setItem(PERSIST_KEY, JSON.stringify({ result: payload, at: Date.now() }));
+            sessionStorage.setItem(RETURN_KEY, 'plugins');
+          } catch {
+            // Storage refused: the reload still applies the code, only the report is lost.
+          }
+          location.reload();
           return;
         }
         store.set({
@@ -321,7 +359,9 @@ window.__ModuleLoader__.load({
                   : null)),
           ));
 
-        if (result !== null && result.clientWindowReload === true) {
+        if (state.refreshed === true) {
+          rows.push(h('p', { key: 'refreshed', className: 'dsh-pr__muted' }, t('state.refreshed')));
+        } else if (result !== null && result.clientWindowReload === true) {
           rows.push(h('p', { key: 'needsRestart', className: 'dsh-pr__muted' }, t('state.needsRestart')));
         } else if (result !== null && Array.isArray(result.clientPushed) && result.clientPushed.length > 0) {
           rows.push(h('p', { key: 'swapped', className: 'dsh-pr__muted' }, t('state.swapped')));
@@ -372,9 +412,64 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * Return to the panel this page reloaded from, so the reload does not drop the
+     * person into whatever panel the app boots into.
+     * @param ctx - the Client plugin context.
+     */
+    function returnToPanel(ctx) {
+      let marker = null;
+      try {
+        marker = sessionStorage.getItem(RETURN_KEY);
+        if (marker !== null) sessionStorage.removeItem(RETURN_KEY);
+      } catch {
+        return;
+      }
+      if (marker === null) return;
+      let attempts = 0;
+      let selected = false;
+      /**
+       * Select this tab in the page that owns it. The page keeps its selection in
+       * memory and exposes no setter, so the tab's own button is pressed by its
+       * label — the same action a person would take.
+       */
+      const focusTab = () => {
+        if (typeof document === 'undefined') return false;
+        const label = String(t('tab.label'));
+        const candidates = document.querySelectorAll('button, [role="tab"], [role="button"]');
+        for (const node of candidates) {
+          if (typeof node.textContent !== 'string' || node.textContent.trim() !== label) continue;
+          try {
+            node.click();
+            return true;
+          } catch {
+            return false;
+          }
+        }
+        return false;
+      };
+      const focus = () => {
+        const layout = typeof ctx.get === 'function' ? ctx.get('layout') : undefined;
+        const select = layout && layout.selectPanel;
+        if (typeof select === 'function') {
+          try {
+            select.call(layout, marker);
+            selected = true;
+          } catch {
+            // Not registered yet: retry below.
+          }
+        }
+        if (selected && focusTab()) return;
+        attempts += 1;
+        if (attempts < 25) setTimeout(focus, 120);
+      };
+      setTimeout(focus, 120);
+    }
+
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
+        returnToPanel(ctx);
         ctx.effect(() => ctx.locale.register(NS, 'en', DICTS.en), 'dsh-plugins-reload: en dictionary');
         ctx.effect(() => ctx.locale.register(NS, 'zh', DICTS.zh), 'dsh-plugins-reload: zh dictionary');
         translate = ctx.locale.bind(NS);
