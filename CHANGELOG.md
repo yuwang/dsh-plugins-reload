@@ -3,7 +3,7 @@
 本文件记录这个插件的所有公开改动。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [0.1.0] - 2026-12-04
+## [0.2.0] - 2026-12-05
 
 首次公开发布。
 

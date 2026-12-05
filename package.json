@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugins-reload",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "One-click reload for DeepSeek Harness plugins: changed code and config take effect without restarting the app or interrupting running tasks.",
   "license": "MIT",
   "type": "module",
