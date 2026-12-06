@@ -26,7 +26,6 @@ window.__ModuleLoader__.load({
         'row.warnings': 'Warnings',
         'warn.restart': 'A component is not ready. Restart DSH.',
         'state.swapped': 'Client-side code was replaced in place: no page reload needed.',
-        'state.refreshed': 'The page reloaded, so the UI is already the new code.',
         'state.needsRestart': 'This build cannot republish Client code; restart DSH.',
         'note.inspectorFetch': 'The experimental inspector’s network panel stays empty: fetch is an accessor here, so it cannot be wrapped safely.',
         'block.line': 'Restart required: {entries} not ready (missing {services}).',
@@ -59,7 +58,6 @@ window.__ModuleLoader__.load({
         'row.warnings': '警告',
         'warn.restart': '有组件未就绪，需要重启 DSH。',
         'state.swapped': '浏览器侧的代码已就地替换，页面没有刷新。',
-        'state.refreshed': '页面已刷新，界面现在就是新代码。',
         'state.needsRestart': '这个版本发布不了浏览器侧代码，需要重启 DSH。',
         'note.inspectorFetch': '实验性检查器的网络面板会是空的（这里的 fetch 是访问器，无法安全包装）。',
         'block.line': '因 {entries} 组件未就绪（缺 {services}），需要重启 DSH。',
@@ -162,7 +160,6 @@ window.__ModuleLoader__.load({
         result: carried === null ? null : carried.result,
         error: null,
         at: carried === null ? 0 : carried.at,
-        refreshed: carried !== null,
       },
       listeners: new Set(),
       set(patch) {
@@ -359,9 +356,7 @@ window.__ModuleLoader__.load({
                   : null)),
           ));
 
-        if (state.refreshed === true) {
-          rows.push(h('p', { key: 'refreshed', className: 'dsh-pr__muted' }, t('state.refreshed')));
-        } else if (result !== null && result.clientWindowReload === true) {
+        if (result !== null && result.clientWindowReload === true) {
           rows.push(h('p', { key: 'needsRestart', className: 'dsh-pr__muted' }, t('state.needsRestart')));
         } else if (result !== null && Array.isArray(result.clientPushed) && result.clientPushed.length > 0) {
           rows.push(h('p', { key: 'swapped', className: 'dsh-pr__muted' }, t('state.swapped')));
